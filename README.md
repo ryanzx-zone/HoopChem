@@ -1,121 +1,96 @@
 # HoopChem 🏀
 
-**NBA lineup synergy analytics engine — measuring player chemistry beyond box scores.**
+**Which NBA lineups are better, or worse, than the sum of their players?**
 
-Traditional stats like plus/minus and net rating are noisy and treat players as independent units. But basketball is a team sport — the same player can look elite in one lineup and invisible in another. HoopChem identifies which player combinations actually work and why.
+HoopChem is a data pipeline for the current NBA season. Every day it collects the latest games, works out which ten players were on court for every second, and measures lineup chemistry: how a five-man group performs compared with what its players' individual ratings predict.
 
-## The Problem
+## Results so far
 
-Front offices need to answer questions that box scores can't:
+2026-27 season, 478 games up to 27 December 2026.
 
-- Which 5-man lineups outperform their expected rating?
-- Who are the hidden "glue guys" that elevate teammates without scoring?
-- Which star pairings hurt spacing or ball movement?
-- Which bench units punch above their weight?
-- How does lineup chemistry change against different opponents?
+| Lineup | Minutes | Chemistry |
+|---|---|---|
+| CLE: Allen, Harden, Merrill, Mitchell, Mobley | 114 | +4.6 |
+| WAS: Davis, Dybantsa, George, Sarr, Young | 263 | +4.5 |
+| SAS: Castle, Fox, Harper, Vassell, Wembanyama | 161 | +4.5 |
+| BOS: González, Hauser, Pritchard, Robinson, Tatum | 38 | -3.7 |
+| DET: Collins, Cunningham, Reed, Robinson, Thompson | 72 | -3.3 |
 
-## What This Project Does
+Chemistry is in points per 100 possessions beyond what the players predict.
 
-HoopChem processes NBA play-by-play data to:
+**How sure is this?** Not very, yet. Adding lineup chemistry improves predictions of unseen games by 1.2 standard errors, which is a hint and not proof. Two-man chemistry can't be told apart from luck at this point in the season, so the pipeline reports it as zero. Both should firm up as more games are played.
 
-1. **Track lineup stints** — Detect substitutions and track exactly which 5 players are on court at every moment
-2. **Calculate lineup metrics** — Points, possessions, offensive/defensive rating per lineup combination
-3. **Model synergy** — Compare actual lineup performance vs. expected (based on individual player stats)
-4. **Surface insights** — Identify over/under-performing lineups and player pairings
+## Accuracy
 
-## Architecture
+Every game is checked against the official box score before it is saved. A game whose points don't add up to the final score is rejected.
 
-```
-nba_api → Python/Pandas → PostgreSQL → Power BI
-              ↓
-         PySpark (scale)
-              ↓
-         MongoDB (graph storage)
-```
+| Check | Result |
+|---|---|
+| Final scores | 478 of 478 games |
+| Player minutes, within 5 seconds | 10,522 of 10,526 |
+| Player plus/minus, exact | 10,510 of 10,526 |
+| Season averages for points, rebounds and assists | 506 of 506 players |
 
-| Tool | Purpose |
-|------|---------|
-| **nba_api** | Pull official NBA play-by-play and game data |
-| **Python/Pandas** | Lineup stint detection, metric calculations |
-| **PostgreSQL** | Structured storage for analytics queries |
-| **PySpark** | Process full historical seasons at scale |
-| **MongoDB** | Store player-pair synergy as graph relationships |
-| **Power BI** | Dashboards for lineup performance and chemistry maps |
+The remaining differences are in three games where the official numbers contradict themselves. In two, a team's plus/minus doesn't add up to five times the margin. In the third, four players' minutes don't match the logged substitutions.
 
-## Key Metrics
+Possession counts were compared with [pbpstats](https://www.pbpstats.com) on 308 games from 2023-24. The typical difference was one possession out of about 196.
 
-- **Lineup Net Rating** — Points scored minus points allowed per 100 possessions
-- **Expected Net Rating** — Predicted performance based on individual player ratings
-- **Synergy Score** — Actual minus expected (positive = chemistry boost)
-- **Player Lift** — How much a player improves teammates' efficiency when on court together
-
-## Project Structure
+## How it works
 
 ```
-hoopchem/
-├── notebooks/           # Exploration and analysis
-├── src/
-│   ├── ingestion/       # Pull data from nba_api
-│   ├── processing/      # Lineup stint detection
-│   └── analytics/       # Synergy calculations
-├── sql/                 # Database schemas
-├── data/                # Raw and processed data (not committed)
-└── docs/                # Architecture diagrams
+nba_api ──┐
+          ├─► raw games ─► lineups and stints ─► checks ─► database ─► ratings and chemistry
+nba.com ──┘   (.json.gz)                                   (SQLite or PostgreSQL)
 ```
 
-## Getting Started
+1. **Collect.** `nba_api` is tried first. If it is blocked or down, the same data is read from the public game pages on nba.com. Requests are spaced out.
+2. **Rebuild lineups.** Play-by-play doesn't say who starts each quarter, and names incoming substitutes by surname only. Lineups are inferred from who appears in each period, and official minutes settle anything ambiguous.
+3. **Split into stints.** Points and possessions go to the ten players on court. Free throws go to the players on court when the foul happened.
+4. **Rate players.** Regularised adjusted plus/minus (ridge regression) estimates each player's effect at both ends, accounting for teammates and opponents.
+5. **Measure chemistry.** Each lineup with 100 or more possessions gets its own term in the regression. It is only reported if it improves predictions on held-out games.
+
+## Run it
 
 ```bash
-# Clone the repo
-git clone https://github.com/yourusername/hoopchem.git
-cd hoopchem
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# Install dependencies
+git clone https://github.com/ryanzx-zone/HoopChem.git
+cd HoopChem
+python -m venv .venv
+.venv\Scripts\activate          # macOS or Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-# Start exploring
-jupyter notebook notebooks/01_explore_playbyplay.ipynb
+python update_games.py          # first run downloads the whole season, later runs only new games
+python report.py                # or: python report.py --team OKC
+python -m pytest                # tests
 ```
 
-## Data Source
+To update every day on Windows, run this once in PowerShell. It runs at 06:00 UTC (2pm in Singapore), or as soon as the computer is next on.
 
-This project uses [nba_api](https://github.com/swar/nba_api), a Python client for NBA.com's API. All data is pulled directly from official NBA sources.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\schedule_daily.ps1
+```
 
-**Note:** Be respectful of rate limits when pulling data. The ingestion scripts include appropriate delays.
+Recent games are downloaded again for three days because the NBA corrects box scores. Anything that fails is retried on the next run.
 
-## Sample Insights
+To use PostgreSQL, install `psycopg2-binary` and set `DATABASE_URL`, for example `postgresql+psycopg2://user:password@localhost/hoopchem`.
 
-*Coming soon — screenshots of dashboards and example findings*
+## Database
 
-## Roadmap
+| Table | One row per |
+|---|---|
+| `games` | game, with its accuracy checks |
+| `players`, `teams` | player on the current rosters, team |
+| `player_games` | player per game, including DNPs and inactives |
+| `stints` | stretch with the same ten players on court |
+| `lineups`, `lineup_players` | five-man group and its members |
+| `player_ratings` | player's impact per 100 possessions |
+| `lineup_synergy`, `pair_synergy` | group's chemistry, with its uncertainty |
 
-- [x] Project structure and data modeling
-- [ ] Lineup stint detection from play-by-play
-- [ ] Basic lineup metrics (net rating, possessions)
-- [ ] PostgreSQL pipeline
-- [ ] Expected vs actual lineup performance
-- [ ] Player-pair synergy graph
-- [ ] Power BI dashboards
-- [ ] PySpark for historical backfill
+## Next
 
-## Why I Built This
-
-This is a portfolio project demonstrating end-to-end data engineering skills:
-
-- **Data modeling** — Designing schemas for complex relationships
-- **ETL pipelines** — Ingesting, transforming, and loading real-world data
-- **SQL** — Analytics queries and aggregations
-- **Python** — Data processing and business logic
-- **Domain expertise** — Translating basketball questions into technical solutions
+- [ ] Dashboard
+- [ ] Past seasons with PySpark
+- [ ] Measure when chemistry becomes reliable over a full season
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-Built with 🏀 and ☕
+MIT. See [LICENSE](LICENSE). Data belongs to the NBA; this is a personal, non-commercial project.

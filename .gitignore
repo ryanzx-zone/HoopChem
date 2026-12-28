@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+venv/
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Downloaded and generated data
+data/
+
+# Old prototype kept locally
+archive/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env

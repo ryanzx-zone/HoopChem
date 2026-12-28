@@ -1,0 +1,8 @@
+nba_api>=1.11
+requests>=2.31
+numpy>=2.0
+SQLAlchemy>=2.0
+pytest>=8.0
+
+# Only needed for PostgreSQL
+# psycopg2-binary>=2.9.9
