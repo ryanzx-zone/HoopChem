@@ -16,7 +16,7 @@ HoopChem is a data pipeline for the current NBA season. Every day it collects th
 | BOS: González, Hauser, Pritchard, Robinson, Tatum | 38 | -3.7 |
 | DET: Collins, Cunningham, Reed, Robinson, Thompson | 72 | -3.3 |
 
-Chemistry is in points per 100 possessions beyond what the players predict.
+Chemistry is in points per 100 possessions beyond what the players predict. Only lineups whose five players are all still on the team are shown. Trades, releases and retirements remove a lineup, injuries don't.
 
 **How sure is this?** Not very, yet. Adding lineup chemistry improves predictions of unseen games by 1.2 standard errors, which is a hint and not proof. Two-man chemistry can't be told apart from luck at this point in the season, so the pipeline reports it as zero. Both should firm up as more games are played.
 
@@ -59,7 +59,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python update_games.py          # first run downloads the whole season, later runs only new games
-python report.py                # or: python report.py --team OKC
+python report.py                # add --team OKC for one team, --past for broken-up lineups
 python -m pytest                # tests
 ```
 

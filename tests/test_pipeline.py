@@ -111,3 +111,24 @@ def test_one_bad_page_does_not_stop_the_update(engine, load_game, monkeypatch, t
 
     assert update_games.download(engine, Source()) == (1, 2)
     assert (tmp_path / "0022600124.json.gz").exists()
+
+
+def test_lineups_broken_up_by_a_trade_are_dropped(engine):
+    def player(n, team, on_roster=True):
+        return {"player_id": n, "first_name": "P", "last_name": str(n), "team_id": team, "position": "G",
+                "jersey": "1", "height": "6-1", "weight": 190, "on_roster": on_roster}
+
+    with engine.begin() as conn:
+        conn.execute(db.lineups.insert(), [{"lineup_id": "five", "team_id": 10}])
+        conn.execute(db.lineup_players.insert(), [{"lineup_id": "five", "player_id": n} for n in range(1, 6)])
+
+    def intact(roster):
+        db.save_players(engine, roster)
+        with engine.connect() as conn:
+            return db.intact_lineups(conn)
+
+    five = [player(n, 10) for n in range(1, 6)]
+    assert intact(five) == {"five"}                        # injured players are still listed
+    assert intact(five[:4] + [player(5, 20)]) == set()     # traded
+    assert intact(five[:4]) == set()                       # released or retired
+    assert intact(five) == {"five"}                        # back again

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, MetaData, String, Table,
-    create_engine, delete, insert, select, update,
+    create_engine, delete, func, insert, select, update,
 )
 
 from src.config import DATABASE_URL, SEASON
@@ -134,6 +134,21 @@ def connect(url=DATABASE_URL):
     engine = create_engine(url)
     meta.create_all(engine)
     return engine
+
+
+def intact_lineups(conn):
+    """
+    IDs of lineups whose five players are all still on that team's current roster.
+
+    Trades, releases and retirements break a lineup up for good. Injured players stay on
+    the roster, so their lineups still count. A lineup comes back if the player returns.
+    """
+    here = players.c.on_roster.is_(True) & (players.c.team_id == lineups.c.team_id)
+    joined = lineups.join(lineup_players, lineup_players.c.lineup_id == lineups.c.lineup_id).join(
+        players, players.c.player_id == lineup_players.c.player_id
+    )
+    query = select(lineups.c.lineup_id).select_from(joined).where(here).group_by(lineups.c.lineup_id)
+    return set(conn.scalars(query.having(func.count() == 5)))
 
 
 def lineup_id(lineup):
